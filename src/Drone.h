@@ -1,7 +1,7 @@
 #pragma once
 #include "Math.h"
 #include <functional>
-#include <vector>
+#include <span>
 
 // Simplified quadrotor dynamics. The drone is a point mass with an attitude:
 // thrust always acts along the body up axis, so the vehicle must physically
@@ -29,16 +29,16 @@ public:
     // validates the polyline itself, and an unconstrained lookahead cuts
     // corners at sharp bends beyond the one-voxel safety margin, which is
     // exactly how the drone used to clip walls the map already knew about.
-    void Update(float dt, const std::vector<Vec3>& path, const Vec3& separation,
+    void Update(float dt, std::span<const Vec3> path, const Vec3& separation,
                 const ChordClear& chordClear, const ProbeClear& probeClear);
 
-    const Vec3& Position() const { return m_position; }
-    const Vec3& Velocity() const { return m_velocity; }
-    const Quat& Orientation() const { return m_orientation; }
-    float Speed() const { return Length(m_velocity); }
+    [[nodiscard]] const Vec3& Position() const { return m_position; }
+    [[nodiscard]] const Vec3& Velocity() const { return m_velocity; }
+    [[nodiscard]] const Quat& Orientation() const { return m_orientation; }
+    [[nodiscard]] float Speed() const { return Length(m_velocity); }
 
     // Index of the path segment currently being tracked
-    size_t PathProgress() const { return m_segmentIndex; }
+    [[nodiscard]] size_t PathProgress() const { return m_segmentIndex; }
 
     // True when the reflex brake has been firing for a sustained period:
     // the follower is grinding against known geometry and cannot make
@@ -47,7 +47,7 @@ public:
     [[nodiscard]] bool ReflexSaturated() const { return m_reflexTime > 1.0f; }
     void ResetPathProgress() { m_segmentIndex = 0; m_segmentT = 0.0f; }
 
-    float RotorAngle() const { return m_rotorAngle; }
+    [[nodiscard]] float RotorAngle() const { return m_rotorAngle; }
 
 private:
     Vec3 m_position;
@@ -64,7 +64,7 @@ private:
     float m_reflexTime = 0.0f;
     float m_carefulTime = 0.0f;
 
-    Vec3 ComputePursuitPoint(const std::vector<Vec3>& path, float& distToEnd,
+    Vec3 ComputePursuitPoint(std::span<const Vec3> path, float& distToEnd,
                              const ChordClear& chordClear);
     void ApplyReflexAndIntegrate(float dt, Vec3 desiredVel, const ProbeClear& probeClear);
 };

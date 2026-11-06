@@ -33,23 +33,6 @@ void main()
         r.m[2] = -s; r.m[10] = c;
         return r;
     }
-
-    void UploadMesh(GLuint& vao, GLuint& vbo, const std::vector<float>& verts)
-    {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER,
-                     static_cast<GLsizeiptr>(verts.size() * sizeof(float)),
-                     verts.data(), GL_STATIC_DRAW);
-        const GLsizei stride = 6 * sizeof(float);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
-        glBindVertexArray(0);
-    }
 }
 
 void DroneRenderer::AddBox(std::vector<float>& verts, const Vec3& center,
@@ -87,6 +70,7 @@ std::expected<void, std::string> DroneRenderer::Init()
 {
     if (auto built = m_shader.Build(kVertexSrc, kFragmentSrc); !built)
         return built;
+    m_uMvp = m_shader.Uniform("uMvp");
 
     // Body: central block, canopy, four diagonal arms, motor pods
     std::vector<float> body;
@@ -102,26 +86,24 @@ std::expected<void, std::string> DroneRenderer::Init()
         AddBox(body, tip * 0.5f, {0.19f, 0.018f, 0.05f}, dark); // rough arm
         AddBox(body, {tip.x, 0.03f, tip.z}, {0.045f, 0.045f, 0.045f}, dark); // motor pod
     }
-    m_bodyVertexCount = static_cast<int>(body.size() / 6);
-    UploadMesh(m_bodyVao, m_bodyVbo, body);
+    m_body.Create({3, 3}, GL_STATIC_DRAW);
+    m_body.Upload(body);
 
     // Two-blade prop, drawn once per motor with its own spin
     std::vector<float> prop;
     const Vec3 blade{0.75f, 0.75f, 0.78f};
     AddBox(prop, {0.10f, 0.0f, 0.0f}, {0.10f, 0.004f, 0.022f}, blade);
     AddBox(prop, {-0.10f, 0.0f, 0.0f}, {0.10f, 0.004f, 0.022f}, blade);
-    m_propVertexCount = static_cast<int>(prop.size() / 6);
-    UploadMesh(m_propVao, m_propVbo, prop);
+    m_prop.Create({3, 3}, GL_STATIC_DRAW);
+    m_prop.Upload(prop);
 
     return {};
 }
 
 void DroneRenderer::Shutdown()
 {
-    glDeleteBuffers(1, &m_bodyVbo);
-    glDeleteVertexArrays(1, &m_bodyVao);
-    glDeleteBuffers(1, &m_propVbo);
-    glDeleteVertexArrays(1, &m_propVao);
+    m_body.Release();
+    m_prop.Release();
 }
 
 void DroneRenderer::Draw(const Mat4& viewProj, const Drone& drone) const
@@ -129,9 +111,8 @@ void DroneRenderer::Draw(const Mat4& viewProj, const Drone& drone) const
     Mat4 model = Mat4::Translation(drone.Position()) * drone.Orientation().ToMat4();
 
     m_shader.Use();
-    m_shader.SetMat4("uMvp", viewProj * model);
-    glBindVertexArray(m_bodyVao);
-    glDrawArrays(GL_TRIANGLES, 0, m_bodyVertexCount);
+    Shader::Set(m_uMvp, viewProj * model);
+    m_body.Draw(GL_TRIANGLES);
 
     const float armX[4] = {0.30f, -0.30f, 0.30f, -0.30f};
     const float armZ[4] = {0.30f, 0.30f, -0.30f, -0.30f};
@@ -140,9 +121,8 @@ void DroneRenderer::Draw(const Mat4& viewProj, const Drone& drone) const
         float dir = (i == 0 || i == 3) ? 1.0f : -1.0f;
         Mat4 local = Mat4::Translation({armX[i], 0.085f, armZ[i]}) *
                      RotationY(drone.RotorAngle() * 9.0f * dir + static_cast<float>(i) * 1.3f);
-        m_shader.SetMat4("uMvp", viewProj * model * local);
-        glBindVertexArray(m_propVao);
-        glDrawArrays(GL_TRIANGLES, 0, m_propVertexCount);
+        Shader::Set(m_uMvp, viewProj * model * local);
+        m_prop.Draw(GL_TRIANGLES);
     }
     glBindVertexArray(0);
 }

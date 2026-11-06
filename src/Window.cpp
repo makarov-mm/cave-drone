@@ -3,13 +3,22 @@
 #include <algorithm>
 #include <windowsx.h>
 
-#define WGL_CONTEXT_MAJOR_VERSION_ARB 0x2091
-#define WGL_CONTEXT_MINOR_VERSION_ARB 0x2092
-#define WGL_CONTEXT_PROFILE_MASK_ARB  0x9126
-#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
+namespace
+{
+    constexpr int WGL_CONTEXT_MAJOR_VERSION_ARB = 0x2091;
+    constexpr int WGL_CONTEXT_MINOR_VERSION_ARB = 0x2092;
+    constexpr int WGL_CONTEXT_PROFILE_MASK_ARB = 0x9126;
+    constexpr int WGL_CONTEXT_CORE_PROFILE_BIT_ARB = 0x00000001;
 
-typedef HGLRC (WINAPI *PFNWGLCREATECONTEXTATTRIBSARB)(HDC, HGLRC, const int*);
-typedef BOOL (WINAPI *PFNWGLSWAPINTERVALEXT)(int);
+    using PFNWGLCREATECONTEXTATTRIBSARB = HGLRC (WINAPI*)(HDC, HGLRC, const int*);
+    using PFNWGLSWAPINTERVALEXT = BOOL (WINAPI*)(int);
+
+    template <typename Fn>
+    Fn WglProc(const char* name)
+    {
+        return reinterpret_cast<Fn>(reinterpret_cast<void*>(wglGetProcAddress(name)));
+    }
+}
 
 Window::~Window()
 {
@@ -27,7 +36,7 @@ LRESULT CALLBACK Window::WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam, LPARA
     Window* self = reinterpret_cast<Window*>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
     if (msg == WM_NCCREATE)
     {
-        CREATESTRUCTA* cs = reinterpret_cast<CREATESTRUCTA*>(lParam);
+        const CREATESTRUCTA* cs = reinterpret_cast<CREATESTRUCTA*>(lParam);
         SetWindowLongPtrA(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         self = reinterpret_cast<Window*>(cs->lpCreateParams);
     }
@@ -44,8 +53,18 @@ LRESULT Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         PostQuitMessage(0);
         return 0;
     case WM_SIZE:
-        m_width = LOWORD(lParam);
-        m_height = HIWORD(lParam);
+        m_minimized = wParam == static_cast<WPARAM>(SIZE_MINIMIZED);
+        if (!m_minimized)
+        {
+            m_width = LOWORD(lParam);
+            m_height = HIWORD(lParam);
+        }
+        return 0;
+    case WM_KILLFOCUS:
+        // Key-up and button-up events go to the new focus owner: forget
+        // held keys so nothing stays stuck when the window comes back
+        std::ranges::fill(m_input.keys, false);
+        m_input.mouseDown = false;
         return 0;
     case WM_KEYDOWN:
         if (wParam < 256)
@@ -63,16 +82,20 @@ LRESULT Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_LBUTTONDOWN:
         m_input.mouseDown = true;
+        m_input.mouseX = GET_X_LPARAM(lParam);
+        m_input.mouseY = GET_Y_LPARAM(lParam);
         SetCapture(hwnd);
         return 0;
     case WM_LBUTTONUP:
+    case WM_CAPTURECHANGED:
         m_input.mouseDown = false;
-        ReleaseCapture();
+        if (msg == WM_LBUTTONUP)
+            ReleaseCapture();
         return 0;
     case WM_MOUSEMOVE:
     {
-        int x = GET_X_LPARAM(lParam);
-        int y = GET_Y_LPARAM(lParam);
+        const int x = GET_X_LPARAM(lParam);
+        const int y = GET_Y_LPARAM(lParam);
         if (m_input.mouseDown)
         {
             m_input.mouseDeltaX += x - m_input.mouseX;
@@ -83,7 +106,7 @@ LRESULT Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_MOUSEWHEEL:
-        m_input.wheelDelta += GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+        m_input.wheelSteps += static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
         return 0;
     default:
         return DefWindowProcA(hwnd, msg, wParam, lParam);
@@ -92,6 +115,9 @@ LRESULT Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
 std::expected<void, std::string> Window::Create(const char* title, int width, int height)
 {
+    // Physical pixels: no bitmap stretching on high-DPI displays
+    SetProcessDPIAware();
+
     m_width = width;
     m_height = height;
 
@@ -116,14 +142,12 @@ std::expected<void, std::string> Window::Create(const char* title, int width, in
         return std::unexpected("CreateWindow failed");
 
     m_hdc = GetDC(m_hwnd);
-    if (!CreateGlContext())
-        return std::unexpected("OpenGL 3.3 context creation failed");
-    if (auto loaded = LoadGlFunctions(); !loaded)
-        return std::unexpected(loaded.error());
-    return {};
+    if (auto context = CreateGlContext(); !context)
+        return context;
+    return LoadGlFunctions();
 }
 
-bool Window::CreateGlContext()
+std::expected<void, std::string> Window::CreateGlContext()
 {
     PIXELFORMATDESCRIPTOR pfd = {};
     pfd.nSize = sizeof(pfd);
@@ -134,49 +158,44 @@ bool Window::CreateGlContext()
     pfd.cDepthBits = 24;
     pfd.iLayerType = PFD_MAIN_PLANE;
 
-    int format = ChoosePixelFormat(m_hdc, &pfd);
+    const int format = ChoosePixelFormat(m_hdc, &pfd);
     if (format == 0 || SetPixelFormat(m_hdc, format, &pfd) == FALSE)
-        return false;
+        return std::unexpected("no OpenGL pixel format available for the window");
 
     // Legacy context first, to obtain wglCreateContextAttribsARB
     HGLRC legacy = wglCreateContext(m_hdc);
-    if (legacy == nullptr)
-        return false;
-    wglMakeCurrent(m_hdc, legacy);
+    if (legacy == nullptr || wglMakeCurrent(m_hdc, legacy) == FALSE)
+        return std::unexpected("OpenGL context creation failed");
 
-    auto wglCreateContextAttribsARB = reinterpret_cast<PFNWGLCREATECONTEXTATTRIBSARB>(
-        reinterpret_cast<void*>(wglGetProcAddress("wglCreateContextAttribsARB")));
-
-    if (wglCreateContextAttribsARB != nullptr)
+    auto createContextAttribs = WglProc<PFNWGLCREATECONTEXTATTRIBSARB>("wglCreateContextAttribsARB");
+    HGLRC modern = nullptr;
+    if (createContextAttribs != nullptr)
     {
         const int attribs[] = {
             WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
             WGL_CONTEXT_MINOR_VERSION_ARB, 3,
             WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
             0};
-        HGLRC modern = wglCreateContextAttribsARB(m_hdc, nullptr, attribs);
-        if (modern != nullptr)
-        {
-            wglMakeCurrent(m_hdc, modern);
-            wglDeleteContext(legacy);
-            m_hglrc = modern;
-        }
-        else
-        {
-            m_hglrc = legacy;
-        }
+        modern = createContextAttribs(m_hdc, nullptr, attribs);
+    }
+    if (modern != nullptr && wglMakeCurrent(m_hdc, modern) != FALSE)
+    {
+        wglDeleteContext(legacy);
+        m_hglrc = modern;
     }
     else
     {
+        // Keep the legacy (compatibility) context; LoadGlFunctions reports
+        // precisely which entry point is missing if it is too old
+        if (modern != nullptr)
+            wglDeleteContext(modern);
+        wglMakeCurrent(m_hdc, legacy);
         m_hglrc = legacy;
     }
 
-    auto wglSwapIntervalEXT = reinterpret_cast<PFNWGLSWAPINTERVALEXT>(
-        reinterpret_cast<void*>(wglGetProcAddress("wglSwapIntervalEXT")));
-    if (wglSwapIntervalEXT != nullptr)
-        wglSwapIntervalEXT(1);
-
-    return true;
+    if (auto swapInterval = WglProc<PFNWGLSWAPINTERVALEXT>("wglSwapIntervalEXT"))
+        swapInterval(1);
+    return {};
 }
 
 bool Window::PumpMessages()
@@ -206,6 +225,6 @@ void Window::EndFrameInput()
 {
     m_input.mouseDeltaX = 0;
     m_input.mouseDeltaY = 0;
-    m_input.wheelDelta = 0;
+    m_input.wheelSteps = 0.0f;
     std::ranges::fill(m_input.keysPressed, false);
 }

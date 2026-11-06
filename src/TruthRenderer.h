@@ -1,10 +1,10 @@
 #pragma once
-#include "GlLoader.h"
+#include "GlMesh.h"
 #include "Shader.h"
-#include <expected>
-#include <string>
 #include "World.h"
 #include "Math.h"
+#include <expected>
+#include <string>
 #include <vector>
 
 // Renders the ground-truth cave for the FPV pane: what an onboard camera
@@ -30,15 +30,13 @@ public:
 private:
     struct ChunkMesh
     {
-        GLuint vao = 0;
-        GLuint vbo = 0;
-        int vertexCount = 0;
+        GlMesh mesh;
         Vec3 aabbMin;
         Vec3 aabbMax;
     };
 
     Shader m_shader;
+    GLint m_uViewProj = -1;
+    GLint m_uLightPos = -1;
     std::vector<ChunkMesh> m_meshes;
-
-    void FreeMeshes();
 };

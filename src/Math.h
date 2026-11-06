@@ -32,9 +32,21 @@ struct Vec3
     return len > 1e-8f ? v * (1.0f / len) : Vec3{0.0f, 0.0f, 0.0f};
 }
 [[nodiscard]] constexpr Vec3 Lerp(const Vec3& a, const Vec3& b, float t) { return a + (b - a) * t; }
+[[nodiscard]] constexpr Vec3 Min(const Vec3& a, const Vec3& b)
+{
+    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z};
+}
+[[nodiscard]] constexpr Vec3 Max(const Vec3& a, const Vec3& b)
+{
+    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z};
+}
 [[nodiscard]] constexpr float Clamp(float v, float lo, float hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
+}
+[[nodiscard]] inline bool IsFinite(const Vec3& v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
 // Column-major 4x4 matrix, m[col * 4 + row]

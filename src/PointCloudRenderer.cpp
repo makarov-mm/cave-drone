@@ -1,5 +1,6 @@
 #include "PointCloudRenderer.h"
 #include "Config.h"
+#include <algorithm>
 
 namespace
 {
@@ -41,21 +42,17 @@ std::expected<void, std::string> PointCloudRenderer::Init()
 {
     if (auto built = m_shader.Build(kVertexSrc, kFragmentSrc); !built)
         return built;
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, kCapacity * 3 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), reinterpret_cast<void*>(0));
-    glBindVertexArray(0);
+    m_uViewProj = m_shader.Uniform("uViewProj");
+    m_uCameraPos = m_shader.Uniform("uCameraPos");
+    m_uWorldHeight = m_shader.Uniform("uWorldHeight");
+    m_mesh.Create({3}, GL_DYNAMIC_DRAW);
+    m_mesh.Allocate(kCapacity);
     return {};
 }
 
 void PointCloudRenderer::Shutdown()
 {
-    glDeleteBuffers(1, &m_vbo);
-    glDeleteVertexArrays(1, &m_vao);
+    m_mesh.Release();
 }
 
 void PointCloudRenderer::Clear()
@@ -64,29 +61,19 @@ void PointCloudRenderer::Clear()
     m_count = 0;
 }
 
-void PointCloudRenderer::AddPoints(const std::vector<Vec3>& points)
+void PointCloudRenderer::AddPoints(std::span<const Vec3> points)
 {
-    if (points.empty())
-        return;
-
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    size_t remaining = points.size();
-    size_t src = 0;
-    while (remaining > 0)
+    // Vec3 is three packed floats, so a run of points uploads as one block
+    static_assert(sizeof(Vec3) == 3 * sizeof(float));
+    while (!points.empty())
     {
-        size_t slots = static_cast<size_t>(kCapacity - m_head);
-        size_t batch = remaining < slots ? remaining : slots;
-        glBufferSubData(GL_ARRAY_BUFFER,
-                        static_cast<GLintptr>(m_head) * 3 * sizeof(float),
-                        static_cast<GLsizeiptr>(batch * 3 * sizeof(float)),
-                        &points[src].x);
+        const size_t slots = static_cast<size_t>(kCapacity - m_head);
+        const size_t batch = points.size() < slots ? points.size() : slots;
+        m_mesh.Update(m_head, std::span<const float>(&points[0].x, batch * 3));
         m_head = (m_head + static_cast<int>(batch)) % kCapacity;
-        src += batch;
-        remaining -= batch;
+        m_count = static_cast<int>(std::min<size_t>(static_cast<size_t>(m_count) + batch, kCapacity));
+        points = points.subspan(batch);
     }
-    m_count += static_cast<int>(points.size());
-    if (m_count > kCapacity)
-        m_count = kCapacity;
 }
 
 void PointCloudRenderer::Draw(const Mat4& viewProj, const Vec3& cameraPos) const
@@ -94,12 +81,11 @@ void PointCloudRenderer::Draw(const Mat4& viewProj, const Vec3& cameraPos) const
     if (m_count == 0)
         return;
     m_shader.Use();
-    m_shader.SetMat4("uViewProj", viewProj);
-    m_shader.SetVec3("uCameraPos", cameraPos);
-    m_shader.SetFloat("uWorldHeight", WORLD_NY * VOXEL_SIZE);
+    Shader::Set(m_uViewProj, viewProj);
+    Shader::Set(m_uCameraPos, cameraPos);
+    Shader::Set(m_uWorldHeight, WORLD_NY * VOXEL_SIZE);
     glEnable(GL_PROGRAM_POINT_SIZE);
-    glBindVertexArray(m_vao);
-    glDrawArrays(GL_POINTS, 0, m_count);
+    m_mesh.Draw(GL_POINTS, m_count);
     glBindVertexArray(0);
     glDisable(GL_PROGRAM_POINT_SIZE);
 }

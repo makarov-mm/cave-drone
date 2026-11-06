@@ -23,33 +23,41 @@ typedef ptrdiff_t GLintptr;
 #define GL_INFO_LOG_LENGTH   0x8B84
 #define GL_PROGRAM_POINT_SIZE 0x8642
 
-extern GLuint (APIENTRY *glCreateShader)(GLenum type);
-extern void   (APIENTRY *glShaderSource)(GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths);
-extern void   (APIENTRY *glCompileShader)(GLuint shader);
-extern void   (APIENTRY *glGetShaderiv)(GLuint shader, GLenum pname, GLint* params);
-extern void   (APIENTRY *glGetShaderInfoLog)(GLuint shader, GLsizei maxLen, GLsizei* length, GLchar* infoLog);
-extern void   (APIENTRY *glDeleteShader)(GLuint shader);
-extern GLuint (APIENTRY *glCreateProgram)(void);
-extern void   (APIENTRY *glAttachShader)(GLuint program, GLuint shader);
-extern void   (APIENTRY *glLinkProgram)(GLuint program);
-extern void   (APIENTRY *glGetProgramiv)(GLuint program, GLenum pname, GLint* params);
-extern void   (APIENTRY *glGetProgramInfoLog)(GLuint program, GLsizei maxLen, GLsizei* length, GLchar* infoLog);
-extern void   (APIENTRY *glUseProgram)(GLuint program);
-extern void   (APIENTRY *glDeleteProgram)(GLuint program);
-extern GLint  (APIENTRY *glGetUniformLocation)(GLuint program, const GLchar* name);
-extern void   (APIENTRY *glUniformMatrix4fv)(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
-extern void   (APIENTRY *glUniform1f)(GLint location, GLfloat v0);
-extern void   (APIENTRY *glUniform3f)(GLint location, GLfloat v0, GLfloat v1, GLfloat v2);
-extern void   (APIENTRY *glGenVertexArrays)(GLsizei n, GLuint* arrays);
-extern void   (APIENTRY *glBindVertexArray)(GLuint array);
-extern void   (APIENTRY *glDeleteVertexArrays)(GLsizei n, const GLuint* arrays);
-extern void   (APIENTRY *glGenBuffers)(GLsizei n, GLuint* buffers);
-extern void   (APIENTRY *glBindBuffer)(GLenum target, GLuint buffer);
-extern void   (APIENTRY *glBufferData)(GLenum target, GLsizeiptr size, const void* data, GLenum usage);
-extern void   (APIENTRY *glBufferSubData)(GLenum target, GLintptr offset, GLsizeiptr size, const void* data);
-extern void   (APIENTRY *glDeleteBuffers)(GLsizei n, const GLuint* buffers);
-extern void   (APIENTRY *glEnableVertexAttribArray)(GLuint index);
-extern void   (APIENTRY *glVertexAttribPointer)(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer);
+// Every OpenGL 2.0+ entry point the renderers use, listed once: the same
+// table declares the pointers here, defines them and loads them by name in
+// GlLoader.cpp. X(return type, name, parameter list)
+#define CAVE_GL_FUNCTIONS(X) \
+    X(GLuint, glCreateShader, (GLenum type)) \
+    X(void,   glShaderSource, (GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths)) \
+    X(void,   glCompileShader, (GLuint shader)) \
+    X(void,   glGetShaderiv, (GLuint shader, GLenum pname, GLint* params)) \
+    X(void,   glGetShaderInfoLog, (GLuint shader, GLsizei maxLen, GLsizei* length, GLchar* infoLog)) \
+    X(void,   glDeleteShader, (GLuint shader)) \
+    X(GLuint, glCreateProgram, (void)) \
+    X(void,   glAttachShader, (GLuint program, GLuint shader)) \
+    X(void,   glLinkProgram, (GLuint program)) \
+    X(void,   glGetProgramiv, (GLuint program, GLenum pname, GLint* params)) \
+    X(void,   glGetProgramInfoLog, (GLuint program, GLsizei maxLen, GLsizei* length, GLchar* infoLog)) \
+    X(void,   glUseProgram, (GLuint program)) \
+    X(void,   glDeleteProgram, (GLuint program)) \
+    X(GLint,  glGetUniformLocation, (GLuint program, const GLchar* name)) \
+    X(void,   glUniformMatrix4fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value)) \
+    X(void,   glUniform1f, (GLint location, GLfloat v0)) \
+    X(void,   glUniform3f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2)) \
+    X(void,   glGenVertexArrays, (GLsizei n, GLuint* arrays)) \
+    X(void,   glBindVertexArray, (GLuint array)) \
+    X(void,   glDeleteVertexArrays, (GLsizei n, const GLuint* arrays)) \
+    X(void,   glGenBuffers, (GLsizei n, GLuint* buffers)) \
+    X(void,   glBindBuffer, (GLenum target, GLuint buffer)) \
+    X(void,   glBufferData, (GLenum target, GLsizeiptr size, const void* data, GLenum usage)) \
+    X(void,   glBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr size, const void* data)) \
+    X(void,   glDeleteBuffers, (GLsizei n, const GLuint* buffers)) \
+    X(void,   glEnableVertexAttribArray, (GLuint index)) \
+    X(void,   glVertexAttribPointer, (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer))
+
+#define CAVE_GL_DECLARE(ret, name, args) extern ret (APIENTRY *name) args;
+CAVE_GL_FUNCTIONS(CAVE_GL_DECLARE)
+#undef CAVE_GL_DECLARE
 
 // Must be called with a current OpenGL context. On failure the error
 // carries the name of the first missing entry point.

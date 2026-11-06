@@ -1,21 +1,20 @@
 #include "Planner.h"
 #include "Config.h"
 #include "VoxelDda.h"
-#include <queue>
-#include <unordered_map>
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
-    const int kDirs[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    constexpr int kDirs[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+}
 
-    void UnpackKey(uint64_t key, int& x, int& y, int& z)
-    {
-        const int bias = 1 << 20;
-        x = static_cast<int>((key >> 42) & 0x1FFFFF) - bias;
-        y = static_cast<int>((key >> 21) & 0x1FFFFF) - bias;
-        z = static_cast<int>(key & 0x1FFFFF) - bias;
-    }
+void Planner::Reset()
+{
+    m_complete = false;
+    m_exhaustStreak = 0;
+    m_time = 0.0;
+    m_blacklist.clear();
 }
 
 void Planner::WorldToCell(const Vec3& p, int& x, int& y, int& z)
@@ -90,26 +89,24 @@ bool Planner::Bfs(const VoxelMap& map, const Vec3& startWorld, GoalPredicate&& i
             return false;
     }
 
-    std::queue<uint64_t> frontier;
-    std::unordered_map<uint64_t, uint64_t> parent;
-    parent.reserve(65536);
-
-    uint64_t startKey = VoxelMap::PackKey(sx, sy, sz);
-    frontier.push(startKey);
-    parent[startKey] = startKey;
+    // Breadth-first over the grid: the queue is a plain vector read by
+    // index, and each visited cell remembers its parent for reconstruction
+    m_parent.clear();
+    m_queue.clear();
+    const uint64_t startKey = VoxelMap::PackKey(sx, sy, sz);
+    m_parent.emplace(startKey, startKey);
+    m_queue.push_back(startKey);
 
     uint64_t goalKey = 0;
     bool found = false;
-    int expansions = 0;
+    size_t head = 0;
 
-    while (!frontier.empty() && expansions < PLANNER_MAX_EXPANSIONS)
+    while (head < m_queue.size() && head < static_cast<size_t>(PLANNER_MAX_EXPANSIONS))
     {
-        uint64_t key = frontier.front();
-        frontier.pop();
-        ++expansions;
+        const uint64_t key = m_queue[head++];
 
         int x, y, z;
-        UnpackKey(key, x, y, z);
+        VoxelMap::UnpackKey(key, x, y, z);
 
         if (isGoal(x, y, z))
         {
@@ -120,35 +117,32 @@ bool Planner::Bfs(const VoxelMap& map, const Vec3& startWorld, GoalPredicate&& i
 
         for (const int* d : kDirs)
         {
-            int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+            const int nx = x + d[0], ny = y + d[1], nz = z + d[2];
             if (!traversable(nx, ny, nz))
                 continue;
-            uint64_t nkey = VoxelMap::PackKey(nx, ny, nz);
-            if (parent.find(nkey) != parent.end())
-                continue;
-            parent[nkey] = key;
-            frontier.push(nkey);
+            const uint64_t nkey = VoxelMap::PackKey(nx, ny, nz);
+            if (m_parent.try_emplace(nkey, key).second)
+                m_queue.push_back(nkey);
         }
     }
 
     if (!found)
     {
-        exhausted = frontier.empty() && expansions < PLANNER_MAX_EXPANSIONS;
+        exhausted = head == m_queue.size() && head < static_cast<size_t>(PLANNER_MAX_EXPANSIONS);
         return false;
     }
 
-    // Reconstruct grid path
+    // Reconstruct the grid path from the goal back to the start
     std::vector<Vec3> path;
-    uint64_t key = goalKey;
-    while (true)
+    for (uint64_t key = goalKey;;)
     {
         int x, y, z;
-        UnpackKey(key, x, y, z);
+        VoxelMap::UnpackKey(key, x, y, z);
         path.push_back(CellCenter(x, y, z));
-        uint64_t p = parent[key];
-        if (p == key)
+        const uint64_t parent = m_parent[key];
+        if (parent == key)
             break;
-        key = p;
+        key = parent;
     }
     std::ranges::reverse(path);
     // Keep the snapped cell center as the first waypoint: the chord from
@@ -166,19 +160,19 @@ bool Planner::Bfs(const VoxelMap& map, const Vec3& startWorld, GoalPredicate&& i
 }
 
 bool Planner::Replan(const VoxelMap& map, const Vec3& startWorld, std::vector<Vec3>& outPath,
-                     const std::vector<Vec3>& claimedGoals)
+                     std::span<const Vec3> claimedGoals)
 {
     const float claimSq = CLAIM_RADIUS * CLAIM_RADIUS;
-    auto unclaimedGoal = [this, &map, &claimedGoals, claimSq](int x, int y, int z)
+    auto unclaimedGoal = [this, &map, claimedGoals, claimSq](int x, int y, int z)
     {
         if (!IsGoal(map, x, y, z))
             return false;
-        Vec3 c = CellCenter(x, y, z);
+        const Vec3 c = CellCenter(x, y, z);
         if (IsBlacklisted(c))
             return false;
         for (const Vec3& g : claimedGoals)
         {
-            Vec3 d = c - g;
+            const Vec3 d = c - g;
             if (Dot(d, d) < claimSq)
                 return false;
         }
@@ -261,18 +255,8 @@ bool Planner::PlanToPoint(const VoxelMap& map, const Vec3& startWorld,
 void Planner::Advance(double dt)
 {
     m_time += dt;
-    for (size_t i = 0; i < m_blacklist.size();)
-    {
-        if (m_blacklist[i].expiresAt <= m_time)
-        {
-            m_blacklist[i] = m_blacklist.back();
-            m_blacklist.pop_back();
-        }
-        else
-        {
-            ++i;
-        }
-    }
+    std::erase_if(m_blacklist, [now = m_time](const BlacklistEntry& entry)
+                  { return entry.expiresAt <= now; });
 }
 
 void Planner::BlacklistGoal(const Vec3& goalWorld)
@@ -283,22 +267,20 @@ void Planner::BlacklistGoal(const Vec3& goalWorld)
 bool Planner::IsBlacklisted(const Vec3& p) const
 {
     const float rSq = BLACKLIST_RADIUS * BLACKLIST_RADIUS;
-    for (const BlacklistEntry& entry : m_blacklist)
+    return std::ranges::any_of(m_blacklist, [&p, rSq](const BlacklistEntry& entry)
     {
-        Vec3 d = p - entry.position;
-        if (Dot(d, d) < rSq)
-            return true;
-    }
-    return false;
+        const Vec3 d = p - entry.position;
+        return Dot(d, d) < rSq;
+    });
 }
 
 bool Planner::ChordIsFree(const VoxelMap& map, const Vec3& a, const Vec3& b)
 {
-    Vec3 delta = b - a;
-    float dist = Length(delta);
+    const Vec3 delta = b - a;
+    const float dist = Length(delta);
     if (dist < 1e-4f)
         return true;
-    Vec3 dir = delta * (1.0f / dist);
+    const Vec3 dir = delta * (1.0f / dist);
 
     // Exact DDA enumeration: point sampling can step over a corner cell
     // that a diagonal segment clips with a short chord, which is precisely
@@ -325,15 +307,15 @@ bool Planner::ProbeIsFree(const VoxelMap& map, const Vec3& from,
 
 bool Planner::LineOfSight(const VoxelMap& map, const Vec3& a, const Vec3& b) const
 {
-    Vec3 delta = b - a;
-    float dist = Length(delta);
+    const Vec3 delta = b - a;
+    const float dist = Length(delta);
     if (dist < 1e-4f)
         return true;
-    Vec3 dir = delta * (1.0f / dist);
-    const float step = VOXEL_SIZE * 0.25f;
+    const Vec3 dir = delta * (1.0f / dist);
+    constexpr float step = VOXEL_SIZE * 0.25f;
     for (float t = 0.0f; t <= dist; t += step)
     {
-        Vec3 p = a + dir * t;
+        const Vec3 p = a + dir * t;
         int x, y, z;
         WorldToCell(p, x, y, z);
         if (!map.IsSafe(x, y, z))
@@ -373,16 +355,16 @@ bool Planner::GoalStillWorthwhile(const VoxelMap& map, const Vec3& goalWorld) co
     return IsGoal(map, x, y, z) && !IsBlacklisted(goalWorld);
 }
 
-bool Planner::PathStillValid(const VoxelMap& map, const std::vector<Vec3>& path,
+bool Planner::PathStillValid(const VoxelMap& map, std::span<const Vec3> path,
                              size_t fromIndex, bool relaxed) const
 {
     if (path.empty())
         return false;
-    size_t end = std::min(path.size() - 1, fromIndex + 4);
+    const size_t end = std::min(path.size() - 1, fromIndex + 4);
     for (size_t i = fromIndex; i < end; ++i)
     {
-        bool ok = relaxed ? ChordIsFree(map, path[i], path[i + 1])
-                          : LineOfSight(map, path[i], path[i + 1]);
+        const bool ok = relaxed ? ChordIsFree(map, path[i], path[i + 1])
+                                : LineOfSight(map, path[i], path[i + 1]);
         if (!ok)
             return false;
     }

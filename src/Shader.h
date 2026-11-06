@@ -4,6 +4,9 @@
 #include <expected>
 #include <string>
 
+// A linked vertex + fragment program. Uniforms are addressed by location:
+// renderers resolve the locations they need once after Build, instead of
+// hashing the name on every call.
 class Shader
 {
 public:
@@ -16,13 +19,13 @@ public:
                                                           const char* fragmentSrc);
     void Use() const;
 
-    [[nodiscard]] GLint UniformLocation(const char* name) const;
-    void SetMat4(const char* name, const Mat4& value) const;
-    void SetVec3(const char* name, const Vec3& value) const;
-    void SetFloat(const char* name, float value) const;
+    [[nodiscard]] GLint Uniform(const char* name) const;
+    static void Set(GLint location, const Mat4& value) { glUniformMatrix4fv(location, 1, GL_FALSE, value.m); }
+    static void Set(GLint location, const Vec3& value) { glUniform3f(location, value.x, value.y, value.z); }
+    static void Set(GLint location, float value) { glUniform1f(location, value); }
 
 private:
     GLuint m_program = 0;
 
-    static GLuint Compile(GLenum type, const char* src);
+    [[nodiscard]] static std::expected<GLuint, std::string> Compile(GLenum type, const char* src);
 };

@@ -41,14 +41,10 @@ std::expected<void, std::string> DustRenderer::Init()
 {
     if (auto built = m_shader.Build(kVertexSrc, kFragmentSrc); !built)
         return built;
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, kParticleCount * 3 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), reinterpret_cast<void*>(0));
-    glBindVertexArray(0);
+    m_uViewProj = m_shader.Uniform("uViewProj");
+    m_uLightPos = m_shader.Uniform("uLightPos");
+    m_mesh.Create({3}, GL_DYNAMIC_DRAW);
+    m_mesh.Allocate(kParticleCount);
 
     m_particles.resize(kParticleCount);
     m_upload.resize(kParticleCount * 3);
@@ -57,8 +53,7 @@ std::expected<void, std::string> DustRenderer::Init()
 
 void DustRenderer::Shutdown()
 {
-    glDeleteBuffers(1, &m_vbo);
-    glDeleteVertexArrays(1, &m_vao);
+    m_mesh.Release();
 }
 
 void DustRenderer::Respawn(Particle& particle, const Vec3& center)
@@ -99,29 +94,26 @@ void DustRenderer::Update(float dt, const Vec3& droneCenter)
 
     for (int i = 0; i < kParticleCount; ++i)
     {
-        m_upload[i * 3 + 0] = m_particles[i].position.x;
-        m_upload[i * 3 + 1] = m_particles[i].position.y;
-        m_upload[i * 3 + 2] = m_particles[i].position.z;
+        const Vec3& p = m_particles[static_cast<size_t>(i)].position;
+        m_upload[static_cast<size_t>(i) * 3 + 0] = p.x;
+        m_upload[static_cast<size_t>(i) * 3 + 1] = p.y;
+        m_upload[static_cast<size_t>(i) * 3 + 2] = p.z;
     }
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0,
-                    static_cast<GLsizeiptr>(m_upload.size() * sizeof(float)),
-                    m_upload.data());
+    m_mesh.Update(0, m_upload);
 }
 
 void DustRenderer::Draw(const Mat4& viewProj, const Vec3& lightPos) const
 {
     m_shader.Use();
-    m_shader.SetMat4("uViewProj", viewProj);
-    m_shader.SetVec3("uLightPos", lightPos);
+    Shader::Set(m_uViewProj, viewProj);
+    Shader::Set(m_uLightPos, lightPos);
 
     glEnable(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);   // additive: dust only brightens
     glDepthMask(GL_FALSE);         // rocks occlude dust, dust never occludes
 
-    glBindVertexArray(m_vao);
-    glDrawArrays(GL_POINTS, 0, kParticleCount);
+    m_mesh.Draw(GL_POINTS, kParticleCount);
     glBindVertexArray(0);
 
     glDepthMask(GL_TRUE);

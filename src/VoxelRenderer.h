@@ -1,10 +1,13 @@
 #pragma once
-#include "GlLoader.h"
+#include "GlMesh.h"
 #include "Shader.h"
-#include <expected>
-#include <string>
 #include "VoxelMap.h"
 #include "Math.h"
+#include "Meshing.h"
+#include <array>
+#include <cstdint>
+#include <expected>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -30,24 +33,31 @@ public:
               double now, const Vec3& pulseOrigin, float effectStrength) const;
 
     // World-space AABB of everything meshed so far. False while empty.
-    bool ComputeBounds(Vec3& outMin, Vec3& outMax) const;
+    [[nodiscard]] bool ComputeBounds(Vec3& outMin, Vec3& outMax) const;
 
-    int MeshedChunkCount() const { return static_cast<int>(m_meshes.size()); }
-    int DrawnChunkCount() const { return m_drawnChunks; }
+    [[nodiscard]] int MeshedChunkCount() const { return static_cast<int>(m_meshes.size()); }
+    [[nodiscard]] int DrawnChunkCount() const { return m_drawnChunks; }
 
 private:
     struct ChunkMesh
     {
-        GLuint vao = 0;
-        GLuint vbo = 0;
-        int vertexCount = 0;
+        GlMesh mesh;
         int cx = 0, cy = 0, cz = 0;
         double rebuiltAt = -100.0;
     };
 
+    struct Uniforms
+    {
+        GLint viewProj, cameraPos, worldMinY, worldHeight, fogDensity, time, pulseOrigin, chunkGlow, effects;
+    };
+
     Shader m_shader;
+    Uniforms m_uniforms{};
     std::unordered_map<uint64_t, ChunkMesh> m_meshes;
     mutable int m_drawnChunks = 0;
+    // Scratch reused across rebuilds
+    std::array<uint8_t, PADDED_CELLS> m_padded{};
+    std::vector<float> m_vertices;
 
-    void RebuildChunk(const VoxelMap& map, const VoxelMap::Chunk& chunk, uint64_t key);
+    void RebuildChunk(const VoxelMap& map, const VoxelMap::Chunk& chunk, uint64_t key, double now);
 };

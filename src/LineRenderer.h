@@ -1,10 +1,10 @@
 #pragma once
-#include "GlLoader.h"
+#include "GlMesh.h"
 #include "Shader.h"
-#include <expected>
-#include <string>
 #include "Math.h"
+#include <expected>
 #include <span>
+#include <string>
 #include <vector>
 
 // Immediate-style colored line renderer (dynamic VBO, rebuilt per frame).
@@ -22,7 +22,7 @@ public:
 
 private:
     Shader m_shader;
-    GLuint m_vao = 0;
-    GLuint m_vbo = 0;
+    GLint m_uViewProj = -1;
+    GlMesh m_mesh;
     std::vector<float> m_verts;
 };

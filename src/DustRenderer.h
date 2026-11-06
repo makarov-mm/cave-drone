@@ -1,10 +1,10 @@
 #pragma once
-#include "GlLoader.h"
+#include "GlMesh.h"
 #include "Shader.h"
-#include <expected>
-#include <string>
 #include "Math.h"
+#include <expected>
 #include <random>
+#include <string>
 #include <vector>
 
 // Dust motes drifting through the FPV headlight beam. Particles live in a
@@ -33,8 +33,8 @@ private:
     };
 
     Shader m_shader;
-    GLuint m_vao = 0;
-    GLuint m_vbo = 0;
+    GLint m_uViewProj = -1, m_uLightPos = -1;
+    GlMesh m_mesh;
     std::vector<Particle> m_particles;
     std::vector<float> m_upload;
     std::mt19937 m_rng{20260713u};

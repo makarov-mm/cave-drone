@@ -13,9 +13,6 @@
     <Filter Include="Core">
       <UniqueIdentifier>{a1b2c3d4-0004-4a5b-8c7d-9e0f1a2b3c4d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Tests">
-      <UniqueIdentifier>{a1b2c3d4-0005-4a5b-8c7d-9e0f1a2b3c4d}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\World.cpp">
@@ -31,6 +28,9 @@
       <Filter>Simulation</Filter>
     </ClCompile>
     <ClCompile Include="src\Drone.cpp">
+      <Filter>Simulation</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Fleet.cpp">
       <Filter>Simulation</Filter>
     </ClCompile>
     <ClCompile Include="src\VoxelRenderer.cpp">
@@ -89,6 +89,9 @@
     <ClInclude Include="src\Drone.h">
       <Filter>Simulation</Filter>
     </ClInclude>
+    <ClInclude Include="src\Fleet.h">
+      <Filter>Simulation</Filter>
+    </ClInclude>
     <ClInclude Include="src\Noise.h">
       <Filter>Simulation</Filter>
     </ClInclude>
@@ -131,6 +134,9 @@
     <ClInclude Include="src\GlLoader.h">
       <Filter>Platform</Filter>
     </ClInclude>
+    <ClInclude Include="src\GlMesh.h">
+      <Filter>Rendering</Filter>
+    </ClInclude>
     <ClInclude Include="src\App.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -142,15 +148,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="tests\HeadlessTest.cpp">
-      <Filter>Tests</Filter>
-    </None>
-    <None Include="tests\CameraFrustumTest.cpp">
-      <Filter>Tests</Filter>
-    </None>
-    <None Include="tests\GreedyMeshTest.cpp">
-      <Filter>Tests</Filter>
-    </None>
     <None Include="README.md" />
   </ItemGroup>
 </Project>

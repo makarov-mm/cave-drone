@@ -30,23 +30,14 @@ std::expected<void, std::string> LineRenderer::Init()
 {
     if (auto built = m_shader.Build(kVertexSrc, kFragmentSrc); !built)
         return built;
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    const GLsizei stride = 6 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
-    glBindVertexArray(0);
+    m_uViewProj = m_shader.Uniform("uViewProj");
+    m_mesh.Create({3, 3}, GL_DYNAMIC_DRAW);
     return {};
 }
 
 void LineRenderer::Shutdown()
 {
-    glDeleteBuffers(1, &m_vbo);
-    glDeleteVertexArrays(1, &m_vao);
+    m_mesh.Release();
 }
 
 void LineRenderer::Begin()
@@ -73,12 +64,8 @@ void LineRenderer::Draw(const Mat4& viewProj)
     if (m_verts.empty())
         return;
     m_shader.Use();
-    m_shader.SetMat4("uViewProj", viewProj);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(m_verts.size() * sizeof(float)),
-                 m_verts.data(), GL_DYNAMIC_DRAW);
-    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(m_verts.size() / 6));
+    Shader::Set(m_uViewProj, viewProj);
+    m_mesh.Upload(m_verts);
+    m_mesh.Draw(GL_LINES);
     glBindVertexArray(0);
 }

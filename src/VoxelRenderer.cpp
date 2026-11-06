@@ -1,6 +1,6 @@
 #include "VoxelRenderer.h"
-#include "Meshing.h"
 #include "Config.h"
+#include <cmath>
 
 namespace
 {
@@ -86,86 +86,73 @@ void main()
 
 std::expected<void, std::string> VoxelRenderer::Init()
 {
-    return m_shader.Build(kVertexSrc, kFragmentSrc);
+    if (auto built = m_shader.Build(kVertexSrc, kFragmentSrc); !built)
+        return built;
+    m_uniforms = {
+        .viewProj = m_shader.Uniform("uViewProj"),
+        .cameraPos = m_shader.Uniform("uCameraPos"),
+        .worldMinY = m_shader.Uniform("uWorldMinY"),
+        .worldHeight = m_shader.Uniform("uWorldHeight"),
+        .fogDensity = m_shader.Uniform("uFogDensity"),
+        .time = m_shader.Uniform("uTime"),
+        .pulseOrigin = m_shader.Uniform("uPulseOrigin"),
+        .chunkGlow = m_shader.Uniform("uChunkGlow"),
+        .effects = m_shader.Uniform("uEffects"),
+    };
+    m_vertices.reserve(16384);
+    return {};
 }
 
 void VoxelRenderer::Shutdown()
 {
-    for (auto& [key, mesh] : m_meshes)
-    {
-        glDeleteBuffers(1, &mesh.vbo);
-        glDeleteVertexArrays(1, &mesh.vao);
-    }
     m_meshes.clear();
 }
 
-void VoxelRenderer::RebuildChunk(const VoxelMap& map, const VoxelMap::Chunk& chunk, uint64_t key)
+void VoxelRenderer::RebuildChunk(const VoxelMap& map, const VoxelMap::Chunk& chunk, uint64_t key, double now)
 {
-    std::vector<float> verts;
-    verts.reserve(4096);
-
     const int ox = chunk.cx * CHUNK_SIZE;
     const int oy = chunk.cy * CHUNK_SIZE;
     const int oz = chunk.cz * CHUNK_SIZE;
 
     // Padded occupancy: chunk interior read directly, the one-cell border
     // ring resolved through the map so faces on chunk boundaries cull right
-    uint8_t padded[PADDED_SIZE * PADDED_SIZE * PADDED_SIZE];
     for (int y = -1; y <= CHUNK_SIZE; ++y)
         for (int z = -1; z <= CHUNK_SIZE; ++z)
             for (int x = -1; x <= CHUNK_SIZE; ++x)
             {
-                bool interior = x >= 0 && x < CHUNK_SIZE &&
-                                y >= 0 && y < CHUNK_SIZE &&
-                                z >= 0 && z < CHUNK_SIZE;
-                CellState state = interior
+                const bool interior = x >= 0 && x < CHUNK_SIZE &&
+                                      y >= 0 && y < CHUNK_SIZE &&
+                                      z >= 0 && z < CHUNK_SIZE;
+                const CellState state = interior
                     ? VoxelMap::Classify(chunk.cells[(y * CHUNK_SIZE + z) * CHUNK_SIZE + x])
                     : map.Get(ox + x, oy + y, oz + z);
-                padded[PaddedIndex(x, y, z)] = state == CellState::Occupied ? 1 : 0;
+                m_padded[static_cast<size_t>(PaddedIndex(x, y, z))] = state == CellState::Occupied ? 1 : 0;
             }
 
-    Vec3 origin{ox * VOXEL_SIZE, oy * VOXEL_SIZE, oz * VOXEL_SIZE};
-    GreedyMeshChunk(padded, origin, verts);
+    m_vertices.clear();
+    const Vec3 origin{static_cast<float>(ox) * VOXEL_SIZE, static_cast<float>(oy) * VOXEL_SIZE,
+                      static_cast<float>(oz) * VOXEL_SIZE};
+    GreedyMeshChunk(m_padded, origin, m_vertices);
 
     auto it = m_meshes.find(key);
-    if (verts.empty())
+    if (m_vertices.empty())
     {
         if (it != m_meshes.end())
-        {
-            glDeleteBuffers(1, &it->second.vbo);
-            glDeleteVertexArrays(1, &it->second.vao);
             m_meshes.erase(it);
-        }
         return;
     }
 
     if (it == m_meshes.end())
     {
-        ChunkMesh mesh;
-        glGenVertexArrays(1, &mesh.vao);
-        glGenBuffers(1, &mesh.vbo);
-        mesh.cx = chunk.cx;
-        mesh.cy = chunk.cy;
-        mesh.cz = chunk.cz;
-        it = m_meshes.emplace(key, mesh).first;
+        it = m_meshes.try_emplace(key).first;
+        ChunkMesh& fresh = it->second;
+        fresh.mesh.Create({3, 3, 2}, GL_STATIC_DRAW);
+        fresh.cx = chunk.cx;
+        fresh.cy = chunk.cy;
+        fresh.cz = chunk.cz;
     }
-
-    ChunkMesh& mesh = it->second;
-    glBindVertexArray(mesh.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-    glBufferData(GL_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(verts.size() * sizeof(float)),
-                 verts.data(), GL_STATIC_DRAW);
-    const GLsizei stride = 8 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(6 * sizeof(float)));
-    glBindVertexArray(0);
-
-    mesh.vertexCount = static_cast<int>(verts.size() / 8);
+    it->second.mesh.Upload(m_vertices);
+    it->second.rebuiltAt = now;
 }
 
 void VoxelRenderer::UpdateMeshes(VoxelMap& map, int budget, double now)
@@ -174,14 +161,10 @@ void VoxelRenderer::UpdateMeshes(VoxelMap& map, int budget, double now)
     auto it = dirty.begin();
     while (it != dirty.end() && budget > 0)
     {
-        uint64_t key = *it;
-        auto chunkIt = map.Chunks().find(key);
-        if (chunkIt != map.Chunks().end())
+        const uint64_t key = *it;
+        if (auto chunkIt = map.Chunks().find(key); chunkIt != map.Chunks().end())
         {
-            RebuildChunk(map, *chunkIt->second, key);
-            auto meshIt = m_meshes.find(key);
-            if (meshIt != m_meshes.end())
-                meshIt->second.rebuiltAt = now;
+            RebuildChunk(map, *chunkIt->second, key, now);
             --budget;
         }
         it = dirty.erase(it);
@@ -192,33 +175,33 @@ void VoxelRenderer::Draw(const Mat4& viewProj, const Vec3& cameraPos, float fogD
                          double now, const Vec3& pulseOrigin, float effectStrength) const
 {
     m_shader.Use();
-    m_shader.SetMat4("uViewProj", viewProj);
-    m_shader.SetVec3("uCameraPos", cameraPos);
-    m_shader.SetFloat("uWorldMinY", 0.0f);
-    m_shader.SetFloat("uWorldHeight", WORLD_NY * VOXEL_SIZE);
-    m_shader.SetFloat("uFogDensity", fogDensity);
-    m_shader.SetFloat("uTime", static_cast<float>(now));
-    m_shader.SetVec3("uPulseOrigin", pulseOrigin);
-    m_shader.SetFloat("uEffects", effectStrength);
-    const GLint glowLocation = m_shader.UniformLocation("uChunkGlow");
+    Shader::Set(m_uniforms.viewProj, viewProj);
+    Shader::Set(m_uniforms.cameraPos, cameraPos);
+    Shader::Set(m_uniforms.worldMinY, 0.0f);
+    Shader::Set(m_uniforms.worldHeight, WORLD_NY * VOXEL_SIZE);
+    Shader::Set(m_uniforms.fogDensity, fogDensity);
+    Shader::Set(m_uniforms.time, static_cast<float>(now));
+    Shader::Set(m_uniforms.pulseOrigin, pulseOrigin);
+    Shader::Set(m_uniforms.effects, effectStrength);
 
-    // Frustum culling: skip chunks entirely outside the view volume
+    // Frustum culling: skip chunks entirely outside the view volume. Back
+    // faces (the outside of the voxel shell) are culled by the GPU.
     const Frustum frustum = Frustum::FromViewProj(viewProj);
-    const float chunkWorldSize = CHUNK_SIZE * VOXEL_SIZE;
+    constexpr float chunkWorldSize = CHUNK_SIZE * VOXEL_SIZE;
 
+    glEnable(GL_CULL_FACE);
     m_drawnChunks = 0;
-    for (const auto& [key, mesh] : m_meshes)
+    for (const auto& [key, chunk] : m_meshes)
     {
-        Vec3 mn{mesh.cx * chunkWorldSize, mesh.cy * chunkWorldSize, mesh.cz * chunkWorldSize};
-        Vec3 mx = mn + Vec3{chunkWorldSize, chunkWorldSize, chunkWorldSize};
+        const Vec3 mn{chunk.cx * chunkWorldSize, chunk.cy * chunkWorldSize, chunk.cz * chunkWorldSize};
+        const Vec3 mx = mn + Vec3{chunkWorldSize, chunkWorldSize, chunkWorldSize};
         if (!frustum.IntersectsAabb(mn, mx))
             continue;
-        float glow = static_cast<float>(std::exp(-(now - mesh.rebuiltAt) / 1.5));
-        glUniform1f(glowLocation, glow);
-        glBindVertexArray(mesh.vao);
-        glDrawArrays(GL_TRIANGLES, 0, mesh.vertexCount);
+        Shader::Set(m_uniforms.chunkGlow, static_cast<float>(std::exp(-(now - chunk.rebuiltAt) / 1.5)));
+        chunk.mesh.Draw(GL_TRIANGLES);
         ++m_drawnChunks;
     }
+    glDisable(GL_CULL_FACE);
     glBindVertexArray(0);
 }
 
@@ -226,12 +209,12 @@ bool VoxelRenderer::ComputeBounds(Vec3& outMin, Vec3& outMax) const
 {
     if (m_meshes.empty())
         return false;
-    const float s = CHUNK_SIZE * VOXEL_SIZE;
+    constexpr float s = CHUNK_SIZE * VOXEL_SIZE;
     bool first = true;
-    for (const auto& [key, mesh] : m_meshes)
+    for (const auto& [key, chunk] : m_meshes)
     {
-        Vec3 mn{mesh.cx * s, mesh.cy * s, mesh.cz * s};
-        Vec3 mx = mn + Vec3{s, s, s};
+        const Vec3 mn{chunk.cx * s, chunk.cy * s, chunk.cz * s};
+        const Vec3 mx = mn + Vec3{s, s, s};
         if (first)
         {
             outMin = mn;
@@ -239,12 +222,8 @@ bool VoxelRenderer::ComputeBounds(Vec3& outMin, Vec3& outMax) const
             first = false;
             continue;
         }
-        if (mn.x < outMin.x) outMin.x = mn.x;
-        if (mn.y < outMin.y) outMin.y = mn.y;
-        if (mn.z < outMin.z) outMin.z = mn.z;
-        if (mx.x > outMax.x) outMax.x = mx.x;
-        if (mx.y > outMax.y) outMax.y = mx.y;
-        if (mx.z > outMax.z) outMax.z = mx.z;
+        outMin = Min(outMin, mn);
+        outMax = Max(outMax, mx);
     }
     return true;
 }

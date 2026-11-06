@@ -1,33 +1,37 @@
 #include "Meshing.h"
+#include <array>
 
 namespace
 {
+    // Two triangles for the rectangle p, p+u, p+u+v, p+v. With u x v along
+    // the normal the order 0-1-2, 0-2-3 is counter-clockwise seen from the
+    // front; the opposite face sign reverses it.
     void EmitQuad(std::vector<float>& out, const Vec3& p,
                   const Vec3& uVec, const Vec3& vVec, const Vec3& normal,
-                  float w, float h)
+                  float w, float h, bool flip)
     {
         const Vec3 corners[4] = {p, p + uVec, p + uVec + vVec, p + vVec};
         const float uvs[4][2] = {{0.0f, 0.0f}, {w, 0.0f}, {w, h}, {0.0f, h}};
-        static const int tris[6] = {0, 1, 2, 0, 2, 3};
+        constexpr int front[6] = {0, 1, 2, 0, 2, 3};
+        constexpr int back[6] = {0, 2, 1, 0, 3, 2};
+        const int* tris = flip ? back : front;
+        std::array<float, 6 * MESH_VERTEX_FLOATS> data;
+        float* d = data.data();
         for (int i = 0; i < 6; ++i)
         {
-            int c = tris[i];
-            out.push_back(corners[c].x);
-            out.push_back(corners[c].y);
-            out.push_back(corners[c].z);
-            out.push_back(normal.x);
-            out.push_back(normal.y);
-            out.push_back(normal.z);
-            out.push_back(uvs[c][0]);
-            out.push_back(uvs[c][1]);
+            const int c = tris[i];
+            *d++ = corners[c].x; *d++ = corners[c].y; *d++ = corners[c].z;
+            *d++ = normal.x;     *d++ = normal.y;     *d++ = normal.z;
+            *d++ = uvs[c][0];    *d++ = uvs[c][1];
         }
+        out.insert(out.end(), data.begin(), data.end());
     }
 }
 
-void GreedyMeshChunk(std::span<const uint8_t> paddedSolid, const Vec3& chunkOrigin,
+void GreedyMeshChunk(std::span<const uint8_t, PADDED_CELLS> paddedSolid, const Vec3& chunkOrigin,
                      std::vector<float>& outVerts)
 {
-    const int N = CHUNK_SIZE;
+    constexpr int N = CHUNK_SIZE;
     auto at = [paddedSolid](int x, int y, int z)
     {
         return paddedSolid[static_cast<size_t>(PaddedIndex(x, y, z))] != 0;
@@ -83,9 +87,9 @@ void GreedyMeshChunk(std::span<const uint8_t> paddedSolid, const Vec3& chunkOrig
                         }
 
                         float p[3];
-                        p[axis] = (slice + (sign > 0 ? 1 : 0)) * VOXEL_SIZE;
-                        p[uAxis] = a * VOXEL_SIZE;
-                        p[vAxis] = b * VOXEL_SIZE;
+                        p[axis] = static_cast<float>(slice + (sign > 0 ? 1 : 0)) * VOXEL_SIZE;
+                        p[uAxis] = static_cast<float>(a) * VOXEL_SIZE;
+                        p[vAxis] = static_cast<float>(b) * VOXEL_SIZE;
                         float uv3[3] = {0.0f, 0.0f, 0.0f};
                         uv3[uAxis] = static_cast<float>(w) * VOXEL_SIZE;
                         float vv3[3] = {0.0f, 0.0f, 0.0f};
@@ -98,7 +102,7 @@ void GreedyMeshChunk(std::span<const uint8_t> paddedSolid, const Vec3& chunkOrig
                                  Vec3{uv3[0], uv3[1], uv3[2]},
                                  Vec3{vv3[0], vv3[1], vv3[2]},
                                  Vec3{nrm[0], nrm[1], nrm[2]},
-                                 static_cast<float>(w), static_cast<float>(h));
+                                 static_cast<float>(w), static_cast<float>(h), sign < 0);
 
                         for (int bb = 0; bb < h; ++bb)
                             for (int aa = 0; aa < w; ++aa)

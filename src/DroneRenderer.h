@@ -1,10 +1,10 @@
 #pragma once
-#include "GlLoader.h"
+#include "GlMesh.h"
 #include "Shader.h"
-#include <expected>
-#include <string>
 #include "Drone.h"
 #include "Math.h"
+#include <expected>
+#include <string>
 #include <vector>
 
 // Procedural drone mesh: a central body, four arms and four two-blade
@@ -18,10 +18,9 @@ public:
 
 private:
     Shader m_shader;
-    GLuint m_bodyVao = 0, m_bodyVbo = 0;
-    int m_bodyVertexCount = 0;
-    GLuint m_propVao = 0, m_propVbo = 0;
-    int m_propVertexCount = 0;
+    GLint m_uMvp = -1;
+    GlMesh m_body;
+    GlMesh m_prop;
 
     static void AddBox(std::vector<float>& verts, const Vec3& center,
                        const Vec3& halfExtents, const Vec3& color);

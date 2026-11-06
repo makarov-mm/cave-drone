@@ -3,38 +3,20 @@
 #include "Camera.h"
 #include "World.h"
 #include "VoxelMap.h"
-#include "Lidar.h"
-#include "Planner.h"
-#include "Drone.h"
+#include "Fleet.h"
 #include "VoxelRenderer.h"
 #include "TruthRenderer.h"
 #include "PointCloudRenderer.h"
 #include "DustRenderer.h"
 #include "LineRenderer.h"
 #include "DroneRenderer.h"
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <vector>
 
-// One autonomous agent of the fleet. All agents integrate their lidar
-// evidence into the same shared map (an ideal-communication model of map
-// sharing) and coordinate through goal claims in the planner.
-struct AgentState
-{
-    Drone drone;
-    Lidar lidar{0};
-    Planner planner;
-    std::vector<Vec3> path;
-    std::vector<Vec3> trail;
-    double replanTimer = 0.0;
-    double stuckTimer = 0.0;
-    Vec3 home;
-    bool atHome = false;
-    bool relaxedPath = false;
-    double stallTimer = 0.0;
-    float bestDistToEnd = 1e9f;
-};
-
+// Window, input, cameras and the three panes (FPV, map, overview inset)
+// around the platform-independent simulation in Fleet.
 class App
 {
 public:
@@ -42,11 +24,13 @@ public:
     int Run();
 
 private:
+    enum class MapStyle { Voxels, PointCloud, Both };
+
     Window m_window;
     Camera m_camera;
     World m_world;
     VoxelMap m_map;
-    std::vector<AgentState> m_agents;
+    Fleet m_fleet;
     VoxelRenderer m_voxelRenderer;
     TruthRenderer m_truthRenderer;
     PointCloudRenderer m_pointCloud;
@@ -55,36 +39,37 @@ private:
     DroneRenderer m_droneRenderer;
     std::vector<Vec3> m_hitBuffer;
 
-    double m_trailTimer = 0.0;
-    double m_titleTimer = 0.0;
     // Rotating overview inset
     bool m_showOverview = true;
     float m_overviewYaw = 0.0f;
     Vec3 m_overviewCenter;
     float m_overviewDist = 30.0f;
     bool m_overviewInit = false;
+
     float m_frameDt = 0.016f;
+    double m_time = 0.0;
     uint32_t m_seed = 1u;
-    int m_focus = 0;
+    size_t m_focus = 0;
     bool m_paused = false;
     bool m_splitView = true;
     bool m_showHud = true;
-    int m_mapStyle = 0; // 0 voxels, 1 point cloud, 2 both
-    double m_time = 0.0;
+    MapStyle m_mapStyle = MapStyle::Voxels;
 
-    enum class Phase { Exploring, Returning, Home };
-    Phase m_phase = Phase::Exploring;
+    // Title refresh: frames are averaged over the interval
+    double m_titleTimer = 0.0;
+    int m_framesSinceTitle = 0;
+    double m_secondsSinceTitle = 0.0;
+
+    [[nodiscard]] const Drone& FocusedDrone() const { return m_fleet.At(m_focus).drone; }
+    [[nodiscard]] bool ShowVoxels() const { return m_mapStyle != MapStyle::PointCloud; }
+    [[nodiscard]] bool ShowPointCloud() const { return m_mapStyle != MapStyle::Voxels; }
 
     void ResetSimulation(uint32_t seed);
-    void UpdateSimulation(double dt);
-    void UpdateAgentExploring(AgentState& agent, double dt);
-    void UpdateAgentReturning(AgentState& agent, double dt);
-    Vec3 SeparationFor(const AgentState& agent) const;
-    std::vector<Vec3> ClaimsAgainst(const AgentState& agent) const;
-    void HandleInput(double dt);
+    void HandleInput();
     void Render();
     void RenderMapPane(int x, int y, int w, int h);
     void RenderFpvPane(int x, int y, int w, int h);
     void RenderOverviewPane(int x, int y, int w, int h);
     void UpdateTitle(double fps);
+    [[nodiscard]] const char* StatusText(bool upperCase) const;
 };

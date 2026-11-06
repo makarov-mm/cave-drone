@@ -18,7 +18,7 @@ void Drone::Reset(const Vec3& position)
     m_carefulTime = 0.0f;
 }
 
-Vec3 Drone::ComputePursuitPoint(const std::vector<Vec3>& path, float& distToEnd,
+Vec3 Drone::ComputePursuitPoint(std::span<const Vec3> path, float& distToEnd,
                                 const ChordClear& chordClear)
 {
     // Advance a monotonic parameter along the polyline while the pursuit
@@ -74,7 +74,7 @@ Vec3 Drone::ComputePursuitPoint(const std::vector<Vec3>& path, float& distToEnd,
     return pursuit;
 }
 
-void Drone::Update(float dt, const std::vector<Vec3>& path, const Vec3& separation,
+void Drone::Update(float dt, std::span<const Vec3> path, const Vec3& separation,
                    const ChordClear& chordClear, const ProbeClear& probeClear)
 {
     // 1. Desired velocity from pursuit point

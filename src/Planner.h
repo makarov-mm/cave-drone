@@ -2,6 +2,8 @@
 #include "Math.h"
 #include "VoxelMap.h"
 #include <concepts>
+#include <span>
+#include <unordered_map>
 #include <vector>
 
 // Frontier-based exploration. A breadth-first search over known-safe cells
@@ -17,7 +19,7 @@ public:
     // every remaining frontier is claimed, the search retries unclaimed,
     // which keeps completion detection correct and lets idle drones assist.
     bool Replan(const VoxelMap& map, const Vec3& startWorld, std::vector<Vec3>& outPath,
-                const std::vector<Vec3>& claimedGoals = {});
+                std::span<const Vec3> claimedGoals = {});
 
     // Plans a path to a specific point (e.g. home after exploration).
     // First attempts full-clearance space; if that region does not connect
@@ -31,8 +33,8 @@ public:
 
     // Checks that the upcoming portion of the path is still traversable
     // given what the map knows now.
-    bool PathStillValid(const VoxelMap& map, const std::vector<Vec3>& path,
-                        size_t fromIndex, bool relaxed = false) const;
+    [[nodiscard]] bool PathStillValid(const VoxelMap& map, std::span<const Vec3> path,
+                                      size_t fromIndex, bool relaxed = false) const;
 
     // Straight segment through known-free cells only. Deliberately weaker
     // than the safety predicate used for planning: the polyline itself
@@ -54,7 +56,7 @@ public:
     // exploration frontier. Agents keep their goal instead of re-picking
     // the nearest one every replan cycle; without this, symmetric claims
     // make fleet members swap goals back and forth and oscillate.
-    bool GoalStillWorthwhile(const VoxelMap& map, const Vec3& goalWorld) const;
+    [[nodiscard]] bool GoalStillWorthwhile(const VoxelMap& map, const Vec3& goalWorld) const;
 
     // Advances the planner clock and prunes expired blacklist entries
     void Advance(double dt);
@@ -67,14 +69,8 @@ public:
     // poisoned map.
     void BlacklistGoal(const Vec3& goalWorld);
 
-    bool ExplorationComplete() const { return m_complete; }
-    void Reset()
-    {
-        m_complete = false;
-        m_exhaustStreak = 0;
-        m_time = 0.0;
-        m_blacklist.clear();
-    }
+    [[nodiscard]] bool ExplorationComplete() const { return m_complete; }
+    void Reset();
 
 private:
     struct BlacklistEntry
@@ -87,25 +83,28 @@ private:
     int m_exhaustStreak = 0;
     double m_time = 0.0;
     std::vector<BlacklistEntry> m_blacklist;
+    // BFS scratch, kept between searches so a replan allocates nothing
+    std::unordered_map<uint64_t, uint64_t> m_parent;
+    std::vector<uint64_t> m_queue;
 
-    bool IsBlacklisted(const Vec3& p) const;
+    [[nodiscard]] bool IsBlacklisted(const Vec3& p) const;
 
     static void WorldToCell(const Vec3& p, int& x, int& y, int& z);
-    static Vec3 CellCenter(int x, int y, int z);
-    static bool IsGoal(const VoxelMap& map, int x, int y, int z);
+    [[nodiscard]] static Vec3 CellCenter(int x, int y, int z);
+    [[nodiscard]] static bool IsGoal(const VoxelMap& map, int x, int y, int z);
     // Shared BFS over known-safe cells. Returns true if a cell satisfying
     // the goal predicate was found; sets exhausted when the whole safe
     // region was expanded without finding one.
     template <std::predicate<int, int, int> GoalPredicate>
     bool Bfs(const VoxelMap& map, const Vec3& startWorld, GoalPredicate&& isGoal,
              std::vector<Vec3>& outPath, bool& exhausted, bool relaxed = false);
-    bool LineOfSight(const VoxelMap& map, const Vec3& a, const Vec3& b) const;
+    [[nodiscard]] bool LineOfSight(const VoxelMap& map, const Vec3& a, const Vec3& b) const;
     void Smooth(const VoxelMap& map, std::vector<Vec3>& path) const;
     // Snaps a cell to the nearest safe one. When chordFrom is given, the
     // chosen cell must additionally be reachable from that point by a
     // straight free chord: picking a safe cell diagonally across a wall
     // corner produces a first path leg the chord gate rightfully refuses,
     // which deadlocks the follower against the wall.
-    bool FindNearestSafe(const VoxelMap& map, int& x, int& y, int& z,
-                         const Vec3* chordFrom = nullptr) const;
+    [[nodiscard]] bool FindNearestSafe(const VoxelMap& map, int& x, int& y, int& z,
+                                       const Vec3* chordFrom = nullptr) const;
 };

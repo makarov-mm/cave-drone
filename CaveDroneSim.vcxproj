@@ -73,6 +73,7 @@
   <ItemGroup>
     <ClCompile Include="src\App.cpp" />
     <ClCompile Include="src\Drone.cpp" />
+    <ClCompile Include="src\Fleet.cpp" />
     <ClCompile Include="src\DustRenderer.cpp" />
     <ClCompile Include="src\DroneRenderer.cpp" />
     <ClCompile Include="src\GlLoader.cpp" />
@@ -95,9 +96,11 @@
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Config.h" />
     <ClInclude Include="src\Drone.h" />
+    <ClInclude Include="src\Fleet.h" />
     <ClInclude Include="src\DustRenderer.h" />
     <ClInclude Include="src\DroneRenderer.h" />
     <ClInclude Include="src\GlLoader.h" />
+    <ClInclude Include="src\GlMesh.h" />
     <ClInclude Include="src\Hud.h" />
     <ClInclude Include="src\Lidar.h" />
     <ClInclude Include="src\LineRenderer.h" />
@@ -116,9 +119,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />
-    <None Include="tests\HeadlessTest.cpp" />
-    <None Include="tests\CameraFrustumTest.cpp" />
-    <None Include="tests\GreedyMeshTest.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

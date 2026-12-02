@@ -1,15 +1,16 @@
 # CaveDroneSim
 
-Autonomous cave exploration drone fleet in C++ / WinAPI / OpenGL 3.3, zero external dependencies.
+[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
+![OpenGL 3.3](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-0078D6)
 
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/makarov-mm?style=flat&logo=github)](https://github.com/sponsors/makarov-mm)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![C++26](https://img.shields.io/badge/dialect-C%2B%2B26-blue)](https://en.cppreference.com/w/cpp/26)
-![OpenGL](https://img.shields.io/badge/OpenGL-5586A4?logo=opengl&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/makarov-mm/)
 [![Threads](https://img.shields.io/badge/Threads-000000?logo=threads&logoColor=white)](https://www.threads.net/@m.m.makarov)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/m.m.makarov/)
+
+Autonomous cave exploration drone fleet in C++ / WinAPI / OpenGL 3.3, zero external dependencies.
 
 A fleet of simulated quadrotors wakes up in a procedurally generated cave system with no prior map. A spinning lidar reveals the world into a sparse voxel occupancy map, a frontier-based planner repeatedly picks the nearest boundary between known and unknown space, and the flight controller banks the drone through the tunnels toward it. What you see on screen is only what the drone has discovered so far, rendered as a green voxel point-cloud in the style of industrial inspection drones (Exyn, Flyability).
 
@@ -135,6 +136,4 @@ SOFTWARE.
 
 ## Support
 
-If you found this project interesting or useful, you can support my work:
-
-[![GitHub Sponsors](https://img.shields.io/github/sponsors/makarov-mm?style=flat&logo=github)](https://github.com/sponsors/makarov-mm)
+If you found this project interesting or useful, you can [support my work on GitHub Sponsors](https://github.com/sponsors/makarov-mm).

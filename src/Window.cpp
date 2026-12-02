@@ -16,7 +16,7 @@ namespace
     template <typename Fn>
     Fn WglProc(const char* name)
     {
-        return reinterpret_cast<Fn>(reinterpret_cast<void*>(wglGetProcAddress(name)));
+        return reinterpret_cast<Fn>(GetGlProc(name));
     }
 }
 

@@ -59,6 +59,9 @@ typedef ptrdiff_t GLintptr;
 CAVE_GL_FUNCTIONS(CAVE_GL_DECLARE)
 #undef CAVE_GL_DECLARE
 
+// Returns null when the current driver has no such entry point.
+[[nodiscard]] void* GetGlProc(const char* name);
+
 // Must be called with a current OpenGL context. On failure the error
 // carries the name of the first missing entry point.
 [[nodiscard]] std::expected<void, std::string> LoadGlFunctions();
